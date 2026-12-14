@@ -1,5 +1,9 @@
-# Í¨¹ı JTAG °Ñ bit Ö±½ÓÏÂÔØµ½ FPGA£¨µôµç¶ªÊ§£¬µ÷ÊÔÓÃ£©
-set bit [file join [file dirname [info script]] .. 02_FPGA¾µÏñ jh_325t_a_factory.bit]
+# é€šè¿‡ JTAG æŠŠ bit ç›´æ¥ä¸‹è½½åˆ° FPGAï¼ˆæ‰ç”µä¸¢å¤±ï¼Œè°ƒè¯•ç”¨ï¼‰
+if {[info exists ::env(BIT)] && $::env(BIT) ne ""} {
+    set bit $::env(BIT)
+} else {
+    set bit [file join [file dirname [info script]] .. 02_FPGAé•œåƒ jh_325t_a_factory.bit]
+}
 
 open_hw_manager
 connect_hw_server -url tcp:localhost:3121 -quiet

@@ -9,11 +9,15 @@ set "MCS=%DIR%..\02_FPGA镜像\jh_325t_a_factory.mcs"
 set "FLASH_TYPE=mx25l25673g-spi-x1_x2_x4"
 set "FREQ=15000000"
 
+:: ========== 手动修改路径：将本文件后缀改为 .txt 用记事本打开，改完改回 .bat ==========
 set "VIVADO_BIN=C:\Xilinx\Vivado\2023.1\bin"
 set "VITIS_BIN=C:\Xilinx\Vitis\2023.1\bin"
+:: ====================================================================================
 set "LOG=%TEMP%\program_flash_last.log"
 
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$c=[IO.File]::ReadAllText($env:SELF_BAT,[Text.Encoding]::GetEncoding(936)); $i=$c.LastIndexOf('#==='+'PS_BEGIN==='); Invoke-Expression $c.Substring($i)"
+set "PS_EXE=powershell"
+where pwsh >nul 2>&1 && set "PS_EXE=pwsh"
+%PS_EXE% -NoProfile -ExecutionPolicy Bypass -Command "$c=[IO.File]::ReadAllText($env:SELF_BAT,[Text.Encoding]::GetEncoding(936)); $i=$c.LastIndexOf('#==='+'PS_BEGIN==='); Invoke-Expression $c.Substring($i)"
 set "RC=%ERRORLEVEL%"
 echo.
 pause
@@ -21,41 +25,6 @@ exit /b %RC%
 
 #===PS_BEGIN===
 $ErrorActionPreference = 'Stop'
-
-function Find-Tool([string]$exe, [string]$envVar, [string]$folder) {
-    $ev = [Environment]::GetEnvironmentVariable($envVar)
-    if ($ev -and (Test-Path (Join-Path $ev "bin\$exe"))) {
-        return (Join-Path $ev 'bin')
-    }
-    $cmd = Get-Command $exe -ErrorAction SilentlyContinue
-    if ($cmd) {
-        return (Split-Path $cmd.Source -Parent)
-    }
-    $drives = Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -match '^[A-Z]:\\$' } | Select-Object -ExpandProperty Root
-    $hits = @()
-    foreach ($d in $drives) {
-        $pats = @(
-            "${d}Xilinx\$folder\*\bin\$exe",
-            "${d}AMD\$folder\*\bin\$exe",
-            "${d}Xilinx\*\$folder\bin\$exe",
-            "${d}AMD\*\$folder\bin\$exe",
-            "${d}$folder\*\bin\$exe",
-            "${d}*\Xilinx\$folder\*\bin\$exe",
-            "${d}*\AMD\$folder\*\bin\$exe",
-            "${d}*\$folder\*\bin\$exe",
-            "${d}*\*\Xilinx\$folder\*\bin\$exe"
-        )
-        foreach ($p in $pats) {
-            $found = Get-Item -Path $p -ErrorAction SilentlyContinue
-            if ($found) { $hits += $found }
-        }
-    }
-    if ($hits.Count -gt 0) {
-        $best = $hits | Sort-Object { $_.FullName -like '*2023.1*' }, FullName -Descending | Select-Object -First 1
-        return $best.DirectoryName
-    }
-    return $null
-}
 
 function Test-HwServer {
     try {
@@ -81,51 +50,32 @@ try {
     $vivadoBin = $env:VIVADO_BIN
     $vitisBin = $env:VITIS_BIN
     $logPath = $env:LOG
-    $selfBat = $env:SELF_BAT
 
-    if (-not (Test-Path $mcs)) {
+    if (-not [IO.File]::Exists($mcs)) {
         Write-Host ("[错误] 找不到镜像文件: " + $mcs) -ForegroundColor Red
+        exit 1
+    }
+    if (-not [IO.File]::Exists([IO.Path]::Combine($vivadoBin, 'hw_server.bat'))) {
+        Write-Host ("[错误] 在配置目录未找到 hw_server.bat: " + $vivadoBin) -ForegroundColor Red
+        Write-Host '请先将本脚本后缀由 .bat 改为 .txt，用记事本打开修改顶部 VIVADO_BIN 路径，保存后改回 .bat。' -ForegroundColor Yellow
+        exit 1
+    }
+    if (-not [IO.File]::Exists([IO.Path]::Combine($vitisBin, 'program_flash.bat'))) {
+        Write-Host ("[错误] 在配置目录未找到 program_flash.bat: " + $vitisBin) -ForegroundColor Red
+        Write-Host '请先将本脚本后缀由 .bat 改为 .txt，用记事本打开修改顶部 VITIS_BIN 路径，保存后改回 .bat。' -ForegroundColor Yellow
         exit 1
     }
 
     Write-Host '板卡: JH-325T-A V0.2 | 镜像: jh_325t_a_factory.mcs'
     Write-Host ''
 
-    # 1. 检查工具路径，缺失则自动扫描并写回本脚本
-    $needScan = (-not (Test-Path (Join-Path $vivadoBin 'hw_server.bat'))) -or (-not (Test-Path (Join-Path $vitisBin 'program_flash.bat')))
-    if ($needScan) {
-        Write-Host '未在设置路径找到 Vivado/Vitis，正在自动扫描...'
-        $v1 = if (Test-Path (Join-Path $vivadoBin 'hw_server.bat')) { $vivadoBin } else { Find-Tool 'hw_server.bat' 'XILINX_VIVADO' 'Vivado' }
-        $v2 = if (Test-Path (Join-Path $vitisBin 'program_flash.bat')) { $vitisBin } else { Find-Tool 'program_flash.bat' 'XILINX_VITIS' 'Vitis' }
-        if (-not $v1 -and $v2 -and (Test-Path (Join-Path $v2 'hw_server.bat'))) { $v1 = $v2 }
-        if (-not $v1 -or -not $v2) {
-            Write-Host '[错误] 自动扫描未找到 Vivado 或 Vitis，请检查安装路径。' -ForegroundColor Red
-            exit 1
-        }
-        $vivadoBin = $v1
-        $vitisBin = $v2
-        Write-Host ("  - Vivado: " + $vivadoBin)
-        Write-Host ("  - Vitis:  " + $vitisBin)
-        try {
-            $enc = [System.Text.Encoding]::GetEncoding(936)
-            $txt = [System.IO.File]::ReadAllText($selfBat, $enc)
-            $txt = [regex]::Replace($txt, '(?m)^set "VIVADO_BIN=[^"\r\n]*"', ('set "VIVADO_BIN=' + $vivadoBin.Replace('$', '$$') + '"'))
-            $txt = [regex]::Replace($txt, '(?m)^set "VITIS_BIN=[^"\r\n]*"', ('set "VITIS_BIN=' + $vitisBin.Replace('$', '$$') + '"'))
-            [System.IO.File]::WriteAllText($selfBat, $txt, $enc)
-            Write-Host '已自动更新脚本内工具路径。'
-        } catch {
-            # 若脚本只读，仅在本次运行使用新路径
-        }
-        Write-Host ''
-    }
-
-    # 2. 启动或复用 hw_server（纯后台，不改变当前窗口状态）
+    # 1. 启动或复用 hw_server（纯后台，不改变当前窗口状态）
     $ownSrv = $false
     if (-not (Test-HwServer)) {
         Write-Host '[1/2] 启动 hw_server...'
         $hpsi = New-Object System.Diagnostics.ProcessStartInfo
         $hpsi.FileName = 'cmd.exe'
-        $hpsi.Arguments = '/c ""' + (Join-Path $vivadoBin 'hw_server.bat') + '" >nul 2>&1"'
+        $hpsi.Arguments = '/c ""' + [IO.Path]::Combine($vivadoBin, 'hw_server.bat') + '" >nul 2>&1"'
         $hpsi.UseShellExecute = $false
         $hpsi.CreateNoWindow = $true
         [void][System.Diagnostics.Process]::Start($hpsi)
@@ -138,12 +88,12 @@ try {
         Write-Host '[1/2] 复用已有 hw_server'
     }
 
-    # 3. 执行 program_flash 并在下方实时刷新进度条
+    # 2. 执行 program_flash 并在下方实时刷新进度条
     Write-Host '[2/2] 开始烧写 Flash...'
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = 'cmd.exe'
-    $psi.Arguments = '/c ""' + (Join-Path $vitisBin 'program_flash.bat') + '" -f "' + $mcs + '" -flash_type ' + $flashType + ' -offset 0 -frequency ' + $freq + ' -url tcp:localhost:3121 2>&1"'
+    $psi.Arguments = '/c ""' + [IO.Path]::Combine($vitisBin, 'program_flash.bat') + '" -f "' + $mcs + '" -flash_type ' + $flashType + ' -offset 0 -frequency ' + $freq + ' -url tcp:localhost:3121 2>&1"'
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.CreateNoWindow = $true
