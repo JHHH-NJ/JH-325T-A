@@ -2,6 +2,10 @@
 
 江河汇泓 `JH-325T-A` 的官方开发仓库，基于 Xilinx Kintex-7（`XC7K325T-2FFG676I`）纯可编程逻辑平台，聚焦高速接口验证、板级 RTL 开发与官方 Demo 交付。
 
+## 硬件资料
+
+开发板原理图、尺寸位号图、等长说明及管脚定义位于 [`hardware`](hardware) 目录。
+
 ## 出厂交付包（Factory Demo）
 
 出厂验证镜像、一键烧录工具与上位机测试软件位于 [`demo/factory_demo`](demo/factory_demo)：
