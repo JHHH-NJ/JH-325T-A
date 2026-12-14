@@ -1,0 +1,80 @@
+JH-325T-A 出厂交付包（V0.2 硬件）
+================================================================
+
+一、目录结构
+----------------------------------------------------------------
+01_上位机软件\
+    JH-325T-A出厂测试工具.exe      上位机（单文件，双击即用）
+
+02_FPGA镜像\
+    jh_325t_a_factory.bit                      FPGA 配置文件（JTAG 调试下载用）
+    jh_325t_a_factory.mcs                固化到 SPI Flash 用的镜像
+    jh_325t_a_factory.ltx                      调试探针文件（Vivado 抓 VIO 用）
+
+03_烧写工具\
+    烧写Flash.bat                   一键把 MCS 写进板上 SPI Flash
+    下载BIT到FPGA.bat               一键把 bit 下载到 FPGA（掉电丢失）
+    prog_bit.tcl                    上面脚本用到的 TCL
+
+二、镜像功能
+----------------------------------------------------------------
+    PCIe XDMA Gen2 x4，厂商号 10EE，设备号 9038
+    GTX 三路监控：SFP1 / SFP2 / FMC，10.000 Gbps，PRBS-7
+    SFP 光模块 TX_DISABLE 已在顶层拉低（插真光模块必须）
+    HDMI 投屏：上位机打开后自动开始
+    寄存器页：0x10100 起（MAGIC = 0x47545831）
+
+三、V0.2 引脚（相对 V0.1 有变动）
+----------------------------------------------------------------
+    UART_RX   J23        UART_TX  L22
+    FAN       J24
+    LED3      J25   ->  PCIe 链路建立 (user_lnk_up)
+    LED4      K23   ->  DDR3 校准完成 (init_calib_complete)
+    LED1/2    AD26/AE26     HDMI_HPD  K22
+    KEY1/2    AD25/AE25
+    （V0.1 里 init_calib_complete 用的 J24 在 V0.2 改成了 FAN）
+
+四、第一次使用
+----------------------------------------------------------------
+1) 板上电（12V），USB 线接电脑（板载 JTAG）
+2) 双击 03_烧写工具\烧写Flash.bat
+   - 自动后台启动 hw_server（不弹黑窗口），结束后自动关闭
+   - 擦除 + 写入，约 1~3 分钟
+   - 看到 "烧写成功" 即可
+3) 断电重新上电，FPGA 自动从 Flash 加载（不用再连 JTAG）
+   - LED3 亮 = PCIe 链路建立；LED4 亮 = DDR3 校准完成
+4) 双击 01_上位机软件\JH-325T-A出厂测试工具.exe
+   - 首次运行会解压到 %LOCALAPPDATA%\JH325T-A\app（约 1 秒）
+   - 打开后自动开始 HDMI 投屏
+   - 点各面板"开始"读取对应项，点"刷新"清零重读
+
+五、常见问题
+----------------------------------------------------------------
+* 烧写脚本会不会留下 hw_server 黑窗口
+    -> 不会。脚本用隐藏方式启动 hw_server，烧写结束后自动 taskkill；
+       若检测到 3121 端口已有 hw_server 在跑，就直接复用、不启动新的
+
+* 烧写时报 FT_Write / FT_Read returned 0, expected N
+    -> USB 通道丢包（不是 flash 问题，擦除通常都能成功）
+       - 换一根短线，直插主板后置 USB2.0 口，不经 HUB
+       - 关闭 Vivado / Hardware Manager / 上位机，只留本脚本
+       - JBAT/驱动层：本机 JTAG 接口绑的是 FTDI 的 FTDIBUS 驱动，
+         若长期不稳定，可装 Digilent Adept Runtime 让其绑定专用驱动
+
+* 烧写时报 Unable to detect JTAG cable
+    -> 关掉所有 Vivado 进程后重跑；仍不行则拔插 USB 重新枚举
+
+* 上位机提示 "XDMA 用户设备未找到"
+    -> 设备管理器看 10EE:9038 是否为 Started；不是就断开雷电重插一次
+
+* 三路 GTX 显示 DOWN
+    -> SFP 笼子需插光纤回环或对端发送同速率(10G/PRBS-7)信号
+
+六、软硬件版本
+----------------------------------------------------------------
+    Vivado 2023.1（编译用）
+    program_flash: C:\Xilinx\Vitis\2023.1\bin\program_flash.bat
+    Flash 型号: MX25L25645GM2I-08G（Vivado 里选 mx25l25673g-spi-x1_x2_x4）
+    固化约束: CONFIG_MODE SPIx4 / CFGBVS VCCO / CONFIG_VOLTAGE 3.3 /
+              CONFIGRATE 50 / SPI_BUSWIDTH 4 / COMPRESS TRUE / UNUSEDPIN Pullup
+    上位机: Qt 5 + MSVC 2022 x64 Release
